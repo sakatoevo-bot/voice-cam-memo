@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ハンズフリー撮影＆音声ログ（試作版 v6）</title>
+  <title>ハンズフリー撮影＆音声ログ（v7）</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -199,7 +199,17 @@
       background: var(--panel);
       border-bottom: 1px solid #334155;
       flex-wrap: wrap;
+      align-items: center;
     }
+    .notice-bar {
+      font-size: 12px;
+      color: var(--accent-green);
+      padding: 6px 12px;
+      background: rgba(34, 197, 94, 0.12);
+      border-bottom: 1px solid rgba(34, 197, 94, 0.3);
+      display: none;
+    }
+    .notice-bar.show { display: block; }
     .review-list {
       flex: 1;
       overflow-y: auto;
@@ -289,7 +299,7 @@
         <input id="triggerWords" type="text" value="シャッター,しゃったー" />
       </div>
       <div id="streamList" class="stream-list">
-        <div class="log-item">v6適用済み：「確認・作成へ」でカメラ停止／HTML保存成功で写真と音声を自動クリアします。</div>
+        <div class="log-item">v7：待機3秒／画面切替・離脱時にカメラ停止／HTML保存で自動クリア。</div>
       </div>
     </div>
 
@@ -301,10 +311,11 @@
 
   <main id="reviewView" class="view">
     <div class="review-toolbar">
-      <button id="copyMdBtn" class="btn-primary">📋 テキストコピー</button>
       <button id="downloadHtmlBtn" class="btn-green">🌐 HTML保存</button>
+      <button id="copyMdBtn" class="btn-primary">📋 テキストコピー</button>
       <button id="clearAllBtn" class="btn-danger">🗑️ 全消去</button>
     </div>
+    <div id="noticeBar" class="notice-bar"></div>
     <div id="reviewList" class="review-list"></div>
   </main>
 
@@ -320,7 +331,7 @@
     let isCapturingLock = false;
     let interimEl = null;
 
-    const COOLDOWN_MS = 4000;
+    const COOLDOWN_MS = 3000; // 3秒待機
 
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
@@ -332,6 +343,7 @@
     const captureView = document.getElementById('captureView');
     const reviewView = document.getElementById('reviewView');
     const reviewList = document.getElementById('reviewList');
+    const noticeBar = document.getElementById('noticeBar');
     const recDot = document.getElementById('recDot');
     const statusText = document.getElementById('statusText');
     const photoCountPill = document.getElementById('photoCountPill');
@@ -340,6 +352,16 @@
     const triggerWordsInput = document.getElementById('triggerWords');
     const moodPreset = document.getElementById('moodPreset');
 
+    function showNotice(msg) {
+      noticeBar.textContent = msg;
+      noticeBar.classList.add('show');
+    }
+
+    function hideNotice() {
+      noticeBar.textContent = '';
+      noticeBar.classList.remove('show');
+    }
+
     setInterval(() => {
       const remain = Math.ceil((lastTriggerAt + COOLDOWN_MS - Date.now()) / 1000);
       if (remain > 0) {
@@ -347,7 +369,7 @@
       } else {
         cooldownPill.textContent = `🟢 撮影待機`;
       }
-    }, 500);
+    }, 300);
 
     moodPreset.addEventListener('change', () => {
       const v = moodPreset.value;
@@ -373,7 +395,7 @@
         });
         video.srcObject = stream;
       } catch (e) {
-        alert('カメラの起動に失敗しました。HTTPS環境かアクセス許可を確認してください。\n' + e.message);
+        showNotice('カメラ起動エラー: ' + e.message);
       }
     }
 
@@ -385,16 +407,29 @@
       video.srcObject = null;
     }
 
-    function pauseSpeechForReview() {
-      if (isRecording) {
-        isRecording = false;
-        try { recognition && recognition.stop(); } catch (_) {}
-        recDot.classList.remove('active');
-        statusText.textContent = '確認中';
-        startStopBtn.textContent = '▶ 収録再開';
-        startStopBtn.className = 'btn-green';
-      }
+    function stopSpeech() {
+      isRecording = false;
+      try { recognition && recognition.stop(); } catch (_) {}
+      recDot.classList.remove('active');
+      speechStatePill.textContent = '🎤 マイク停止中';
+      startStopBtn.textContent = '▶ 収録スタート';
+      startStopBtn.className = 'btn-green';
     }
+
+    function releaseAllHardware() {
+      stopSpeech();
+      stopCamera();
+      statusText.textContent = '停止中';
+    }
+
+    // アプリを離れたりバックグラウンドへ行ったときにカメラを必ずオフにする
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        releaseAllHardware();
+      }
+    });
+    window.addEventListener('pagehide', releaseAllHardware);
+    window.addEventListener('beforeunload', releaseAllHardware);
 
     function getOrCreateCurrentSegmentEntry(timeStr) {
       const last = entries[entries.length - 1];
@@ -444,11 +479,11 @@
       const now = Date.now();
       if (isCapturingLock) return;
       if (now - lastTriggerAt < COOLDOWN_MS) return;
-      if (!video.videoWidth) return;
+      if (!video.videoWidth || !stream) return;
 
       isCapturingLock = true;
       lastTriggerAt = now;
-      setTimeout(() => { isCapturingLock = false; }, 800);
+      setTimeout(() => { isCapturingLock = false; }, 600);
 
       flash.classList.add('show');
       setTimeout(() => flash.classList.remove('show'), 150);
@@ -467,7 +502,7 @@
       saveLocal();
 
       photoCountPill.textContent = `📷 ${photoCount}枚`;
-      cooldownPill.textContent = `🔒 4秒待機`;
+      cooldownPill.textContent = `🔒 3秒待機`;
 
       renderStreamList();
     }
@@ -477,7 +512,7 @@
       streamList.innerHTML = '';
 
       if (entries.length === 0) {
-        streamList.innerHTML = '<div class="log-item">v6適用済み：「確認・作成へ」でカメラ停止／HTML保存成功で写真と音声を自動クリアします。</div>';
+        streamList.innerHTML = '<div class="log-item">v7：待機3秒／画面切替・離脱時にカメラ停止／HTML保存で自動クリア。</div>';
       } else {
         for (const item of entries) {
           const div = document.createElement('div');
@@ -502,7 +537,7 @@
     function setupSpeech() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) {
-        alert('このブラウザは音声認識（Web Speech API）に対応していません。iPhoneのSafariでお試しください。');
+        showNotice('このブラウザは音声認識に対応していません。Safariでお試しください。');
         return null;
       }
       const rec = new SpeechRecognition();
@@ -549,7 +584,7 @@
       };
 
       rec.onend = () => {
-        if (isRecording) {
+        if (isRecording && !document.hidden && captureView.classList.contains('active')) {
           try {
             rec.start();
           } catch (_) {}
@@ -580,6 +615,7 @@
     }
 
     startStopBtn.addEventListener('click', async () => {
+      hideNotice();
       if (!isRecording) {
         await initCamera();
         if (!recognition) recognition = setupSpeech();
@@ -591,36 +627,34 @@
         startStopBtn.textContent = '⏹ 一時停止';
         startStopBtn.className = 'btn-danger';
       } else {
-        isRecording = false;
-        try { recognition && recognition.stop(); } catch (_) {}
-
-        recDot.classList.remove('active');
+        stopSpeech();
         statusText.textContent = '一時停止';
-        startStopBtn.textContent = '▶ 収録再開';
-        startStopBtn.className = 'btn-green';
       }
     });
 
     manualSnapBtn.addEventListener('click', async () => {
-      await initCamera();
+      if (!stream) {
+        await initCamera();
+      }
       takePhoto('手動');
     });
 
-    toggleViewBtn.addEventListener('click', async () => {
+    // 画面切替時：確認・作成画面へ行くときはカメラを必ずオフにし、画面切替だけでは起動しない
+    toggleViewBtn.addEventListener('click', () => {
       const isCapture = captureView.classList.contains('active');
       if (isCapture) {
-        pauseSpeechForReview();
-        stopCamera();
+        releaseAllHardware();
         captureView.classList.remove('active');
         reviewView.classList.add('active');
-        toggleViewBtn.textContent = '← カメラに戻る';
+        toggleViewBtn.textContent = '← 撮影画面へ';
         renderReview();
       } else {
+        stopCamera();
+        stopSpeech();
         reviewView.classList.remove('active');
         captureView.classList.add('active');
         toggleViewBtn.textContent = '確認・作成へ';
-        statusText.textContent = '待機中';
-        await initCamera();
+        statusText.textContent = '待機中（カメラ停止）';
       }
     });
 
@@ -659,7 +693,7 @@
       reviewList.innerHTML = '';
 
       if (blocks.length === 0) {
-        reviewList.innerHTML = '<div class="empty-msg">まだ記録データがありません。カメラ画面で撮影・音声入力を行ってください。</div>';
+        reviewList.innerHTML = '<div class="empty-msg">記録データはありません。</div>';
         return;
       }
 
@@ -691,7 +725,9 @@
       const a = document.createElement('a');
       a.href = b.image;
       a.download = `step-${blockIndex + 1}-${Date.now()}.jpg`;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
     };
 
     function buildHtmlDocument() {
@@ -711,9 +747,10 @@
       return `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>${bodyHtml}</body></html>`;
     }
 
-    function clearAllData(silent = false) {
+    function clearAllData() {
       entries = [];
       photoCount = 0;
+      localStorage.removeItem('voice_cam_proto_v7');
       localStorage.removeItem('voice_cam_proto_v6');
       localStorage.removeItem('voice_cam_proto_v5');
       localStorage.removeItem('voice_cam_proto_v4');
@@ -721,34 +758,29 @@
       photoCountPill.textContent = '📷 0枚';
       renderStreamList();
       renderReview();
-      if (!silent) {
-        alert('記録した写真と音声ログをすべて消去しました。');
-      }
     }
 
-    // HTML保存を実行し、成功したら写真と音声を自動クリア
+    // 確認なしで直接HTML保存を実行し、保存後に写真と音声を自動消去
     document.getElementById('downloadHtmlBtn').addEventListener('click', () => {
       if (entries.length === 0) {
-        alert('保存する記録データがありません。');
+        showNotice('保存する記録データがありません。');
         return;
       }
-      try {
-        const html = buildHtmlDocument();
-        const blob = new Blob([html], { type: 'text/html' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `manual-${Date.now()}.html`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 3000);
+      const html = buildHtmlDocument();
+      const blob = new Blob([html], { type: 'text/html' });
+      const url = URL.createObjectURL(blob);
+      const fileName = `manual-${Date.now()}.html`;
 
-        clearAllData(true);
-        alert('HTMLファイルを出力しました。画面の指示で保存先（ファイル／OneDrive等）を選び、アプリ内の写真と音声ログはクリアしました。');
-      } catch (e) {
-        alert('HTML保存に失敗しました: ' + e.message);
-      }
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+      clearAllData();
+      showNotice(`「${fileName}」を保存し、写真と音声ログを消去しました。`);
     });
 
     document.getElementById('copyMdBtn').addEventListener('click', async () => {
@@ -764,17 +796,17 @@
       });
 
       await navigator.clipboard.writeText(md);
-      alert('ひとまとまりのテキストをコピーしました！');
+      showNotice('テキストをクリップボードにコピーしました。');
     });
 
     document.getElementById('clearAllBtn').addEventListener('click', () => {
-      if (!confirm('記録した写真と音声ログをすべて消去しますか？')) return;
-      clearAllData(false);
+      clearAllData();
+      showNotice('写真と音声ログを消去しました。');
     });
 
     function saveLocal() {
       try {
-        localStorage.setItem('voice_cam_proto_v6', JSON.stringify({ entries, photoCount }));
+        localStorage.setItem('voice_cam_proto_v7', JSON.stringify({ entries, photoCount }));
       } catch (e) {
         console.warn('容量上限のため一部保存スキップ:', e);
       }
@@ -782,7 +814,7 @@
 
     function loadLocal() {
       try {
-        const raw = localStorage.getItem('voice_cam_proto_v6');
+        const raw = localStorage.getItem('voice_cam_proto_v7');
         if (!raw) return;
         const parsed = JSON.parse(raw);
         entries = parsed.entries || [];
