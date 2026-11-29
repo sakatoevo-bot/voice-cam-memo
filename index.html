@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ハンズフリー撮影＆音声ログ（試作版 v4）</title>
+  <title>ハンズフリー撮影＆音声ログ（試作版 v5）</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -138,7 +138,7 @@
       border-radius: 6px;
       padding: 3px 6px;
       font-size: 12px;
-      width: 140px;
+      width: 150px;
     }
     .stream-list {
       flex: 1;
@@ -266,7 +266,7 @@
     </div>
     <select id="moodPreset" title="現場モード切替">
       <option value="quick">⚡ テンポ重視</option>
-      <option value="standard" selected>🌿 カシャッ撮影</option>
+      <option value="standard" selected>🌿 シャッター撮影</option>
       <option value="strict">🛡️ 誤爆防止</option>
     </select>
     <button id="toggleViewBtn" class="btn-primary">確認・作成へ</button>
@@ -286,10 +286,10 @@
     <div class="log-box">
       <div class="trigger-bar">
         <span>撮影合図(カンマ区切り):</span>
-        <input id="triggerWords" type="text" value="カシャッ,かしゃっ" />
+        <input id="triggerWords" type="text" value="シャッター,しゃったー" />
       </div>
       <div id="streamList" class="stream-list">
-        <div class="log-item">v4適用済み：「カシャッ」で撮影（合図文字は非表示）／写真と写真の間はひとまとまり／待機4秒。</div>
+        <div class="log-item">v5適用済み：「シャッター」で撮影（合図文字は非表示）／写真と写真の間はひとまとまり／待機4秒。</div>
       </div>
     </div>
 
@@ -314,13 +314,13 @@
     let isRecording = false;
     let recognition = null;
     let stream = null;
-    let entries = []; // { id, type: 'photo'|'segment_text', num?, time, text? }
+    let entries = [];
     let photoCount = 0;
     let lastTriggerAt = 0;
     let isCapturingLock = false;
     let interimEl = null;
 
-    const COOLDOWN_MS = 4000; // 4秒クールタイム
+    const COOLDOWN_MS = 4000;
 
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
@@ -352,11 +352,11 @@
     moodPreset.addEventListener('change', () => {
       const v = moodPreset.value;
       if (v === 'quick') {
-        triggerWordsInput.value = 'カシャッ,かしゃっ,カシャ';
+        triggerWordsInput.value = 'シャッター,しゃったー,撮る';
       } else if (v === 'standard') {
-        triggerWordsInput.value = 'カシャッ,かしゃっ';
+        triggerWordsInput.value = 'シャッター,しゃったー';
       } else if (v === 'strict') {
-        triggerWordsInput.value = 'カシャッ';
+        triggerWordsInput.value = 'シャッター';
       }
     });
 
@@ -377,7 +377,6 @@
       }
     }
 
-    // 現在の区間（直前の写真〜次の写真まで）のテキストエントリを取得または作成
     function getOrCreateCurrentSegmentEntry(timeStr) {
       const last = entries[entries.length - 1];
       if (last && last.type === 'segment_text') {
@@ -398,9 +397,8 @@
       if (!cleaned) return;
 
       const t = nowStr();
-      const { entry, isNew } = getOrCreateCurrentSegmentEntry(t);
+      const { entry } = getOrCreateCurrentSegmentEntry(t);
 
-      // 途切れ途切れになるのを防ぎ、写真と写真の間はひとまとまりの文章として連結
       if (!entry.text) {
         entry.text = cleaned;
       } else {
@@ -423,7 +421,7 @@
       return result;
     }
 
-    function takePhoto(reason = 'カシャッ') {
+    function takePhoto(reason = 'シャッター') {
       const now = Date.now();
       if (isCapturingLock) return;
       if (now - lastTriggerAt < COOLDOWN_MS) return;
@@ -460,7 +458,7 @@
       streamList.innerHTML = '';
 
       if (entries.length === 0) {
-        streamList.innerHTML = '<div class="log-item">v4適用済み：「カシャッ」で撮影（合図文字は非表示）／写真と写真の間はひとまとまり／待機4秒。</div>';
+        streamList.innerHTML = '<div class="log-item">v5適用済み：「シャッター」で撮影（合図文字は非表示）／写真と写真の間はひとまとまり／待機4秒。</div>';
       } else {
         for (const item of entries) {
           const div = document.createElement('div');
@@ -556,11 +554,9 @@
       const hasTrigger = triggers.some(word => word && text.includes(word));
 
       if (hasTrigger) {
-        // 撮影を実行（合図ワード自体は残さない）
-        takePhoto('カシャッ');
+        takePhoto('シャッター');
       }
 
-      // 合図ワードを除いた本文だけを、現在の写真区間のひとまとまりテキストに追記
       appendContinuousText(text);
     }
 
@@ -723,6 +719,7 @@
       if (!confirm('記録した写真と音声ログをすべて消去しますか？')) return;
       entries = [];
       photoCount = 0;
+      localStorage.removeItem('voice_cam_proto_v5');
       localStorage.removeItem('voice_cam_proto_v4');
       localStorage.removeItem('voice_cam_proto_v1');
       photoCountPill.textContent = '📷 0枚';
@@ -732,7 +729,7 @@
 
     function saveLocal() {
       try {
-        localStorage.setItem('voice_cam_proto_v4', JSON.stringify({ entries, photoCount }));
+        localStorage.setItem('voice_cam_proto_v5', JSON.stringify({ entries, photoCount }));
       } catch (e) {
         console.warn('容量上限のため一部保存スキップ:', e);
       }
@@ -740,7 +737,7 @@
 
     function loadLocal() {
       try {
-        const raw = localStorage.getItem('voice_cam_proto_v4');
+        const raw = localStorage.getItem('voice_cam_proto_v5');
         if (!raw) return;
         const parsed = JSON.parse(raw);
         entries = parsed.entries || [];
